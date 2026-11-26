@@ -149,6 +149,17 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
     else:
         system_costs[cost_coord, :] = - np.sum(energy_exports * energy_prices, axis=0)
 
+    # VOLL (value of lost load) penalty, reported next to (not instead of)
+    # system_costs. It is already inside 'variable' above (Undispatched
+    # technologies are ordinary conversion technologies here). IESA-Opt is
+    # hard-constrained and can never leave demand unserved, so it has no
+    # such cost; a Sim run that dispatches VOLL is paying a scarcity price
+    # for unmet demand, which is a penalty and not a like-for-like system
+    # cost. Saved as its own series so the Sim/Opt comparison can show total
+    # cost with and without it. Not added to any category (double count).
+    coord_voll = np.array([t.subsector == 'Undispatched' for t in tech_entities]).reshape(nTb, 1)
+    results.costs.voll = np.sum(tech_use * vom_cost * coord_voll, axis=0)
+
     # Save Variables
     results.costs.system = system_costs
 

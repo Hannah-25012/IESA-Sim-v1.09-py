@@ -554,6 +554,14 @@ def save_excel_duckdb(types, activities, technologies, agents, results, db_path)
             pd.DataFrame({"period": periods, "cost_beur": np.asarray(capital_new).reshape(-1) / 1000}),
             pk="period", fks=[("period", "periods", "period")])
 
+    # === VOLL penalty (B€/y), already inside system_costs' 'variable' line;
+    # see results_system_costs.py ===
+    voll = getattr(results.costs, "voll", None)
+    if voll is not None:
+        _save_table(con, "voll_cost",
+            pd.DataFrame({"period": periods, "cost_beur": np.asarray(voll).reshape(-1) / 1000}),
+            pk="period", fks=[("period", "periods", "period")])
+
     # === system_emissions (Mton CO2eq) ===
     _save_table(con, "system_emissions",
         pd.DataFrame({"period": periods, "emissions_mton": np.asarray(results.emissions).reshape(-1)}),
