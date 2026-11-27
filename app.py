@@ -289,7 +289,7 @@ def _build_settings(overrides: Optional[dict]) -> dict:
 # out of the default payload since live job results (_run_job) and the
 # existing single-scenario Load path only ever need the cheap 3, while
 # multi-scenario comparison (run.html's Compare flow) wants more per call.
-_EXTRA_OUTPUT_SERIES = {"sectoral_emissions", "technology_stock", "technology_use", "prices", "primary_energy", "final_energy", "capital_new_investment", "voll_cost"}
+_EXTRA_OUTPUT_SERIES = {"sectoral_emissions", "technology_stock", "technology_use", "prices", "primary_energy", "final_energy", "capital_new_investment", "voll_cost", "voll_cost_at_ceiling"}
 
 
 def _summarize_output(scenario_name: str, extra: frozenset[str] = frozenset()) -> dict:
@@ -352,6 +352,13 @@ def _summarize_output(scenario_name: str, extra: frozenset[str] = frozenset()) -
                 result["voll_cost"] = rows("SELECT period, cost_beur FROM voll_cost ORDER BY period")
             except duckdb.Error:
                 result["voll_cost"] = []
+
+        # Same VOLL energy priced at the 'voll' parameter ceiling (10,000 EUR/MWh); not part of system_costs.
+        if "voll_cost_at_ceiling" in extra:
+            try:
+                result["voll_cost_at_ceiling"] = rows("SELECT period, cost_beur FROM voll_cost_at_ceiling ORDER BY period")
+            except duckdb.Error:
+                result["voll_cost_at_ceiling"] = []
 
         if "primary_energy" in extra:
             try:

@@ -562,6 +562,14 @@ def save_excel_duckdb(types, activities, technologies, agents, results, db_path)
             pd.DataFrame({"period": periods, "cost_beur": np.asarray(voll).reshape(-1) / 1000}),
             pk="period", fks=[("period", "periods", "period")])
 
+    # === VOLL energy priced at the 'voll' parameter ceiling (B€/y); a second series, not part of
+    # system_costs; see results_system_costs.py ===
+    voll_ceiling = getattr(results.costs, "voll_at_ceiling", None)
+    if voll_ceiling is not None:
+        _save_table(con, "voll_cost_at_ceiling",
+            pd.DataFrame({"period": periods, "cost_beur": np.asarray(voll_ceiling).reshape(-1) / 1000}),
+            pk="period", fks=[("period", "periods", "period")])
+
     # === system_emissions (Mton CO2eq) ===
     _save_table(con, "system_emissions",
         pd.DataFrame({"period": periods, "emissions_mton": np.asarray(results.emissions).reshape(-1)}),

@@ -159,6 +159,11 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
     # cost with and without it. Not added to any category (double count).
     coord_voll = np.array([t.subsector == 'Undispatched' for t in tech_entities]).reshape(nTb, 1)
     results.costs.voll = np.sum(tech_use * vom_cost * coord_voll, axis=0)
+    # The same unmet-demand energy priced at the 'voll' PARAMETER (the price ceiling hourly dispatch
+    # uses, 2777.78 per GJ = 10,000 EUR/MWh in the native data) instead of the VOLL technology's own
+    # vom (869.03 per GJ = 3,128 EUR/MWh), which is what system_costs charges. Reported only as a second
+    # series; it never enters system_costs.
+    results.costs.voll_at_ceiling = np.sum(tech_use * coord_voll, axis=0) * float(parameters.voll)
 
     # Save Variables
     results.costs.system = system_costs
