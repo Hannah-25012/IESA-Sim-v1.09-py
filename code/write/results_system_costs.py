@@ -77,7 +77,7 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
     # like for like. Kept out of results.costs.system / cost_categories on
     # purpose: it is an alternative view of 'capital', and adding it as a
     # category would double-count it in every total. Infrastructure
-    # technologies are left out (they have no investment history here).
+    # technologies are added below.
     periods_years = np.array(activities.periods, dtype=float)
     tech_investments = technologies.balancers.investments
     tech_lifetimes = np.asarray(technologies.balancers.costs.lifetimes, dtype=float)
@@ -91,6 +91,16 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
             alive = (periods_years[iP] - periods_years[iJ]) < tech_lifetimes
             capital_new[iP] += np.sum(alive * not_placeholder * annuity_fact
                                       * tech_investments[:, iJ] * inv_cost[:, iJ])
+    # Infrastructure (pipes, cables) is included, as in Opt's capex: its build
+    # history is saved as infrastructure_investments, so it has the same
+    # vintage logic as the technologies above.
+    infra_investments = technologies.infra.investments
+    infra_lifetimes = np.asarray(technologies.infra.costs.lifetimes, dtype=float)
+    for iP in range(nP):
+        for iJ in range(iP + 1):
+            alive_infra = (periods_years[iP] - periods_years[iJ]) < infra_lifetimes
+            capital_new[iP] += np.sum(alive_infra * annuity_fact_infra
+                                      * infra_investments[:, iJ] * inv_cost_infra[:, iJ])
     results.costs.capital_new_investment = capital_new
 
     # Fixed costs
