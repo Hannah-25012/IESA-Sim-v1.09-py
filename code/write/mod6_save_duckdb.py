@@ -554,6 +554,18 @@ def save_excel_duckdb(types, activities, technologies, agents, results, db_path)
             pd.DataFrame({"period": periods, "cost_beur": np.asarray(capital_new).reshape(-1) / 1000}),
             pk="period", fks=[("period", "periods", "period")])
 
+    # === lump-sum cost of what is built per period (B EUR; one row per
+    # technology or infrastructure item and period), see results_system_costs.py ===
+    nb_tech = getattr(results.costs, "new_build_tech", None)
+    nb_infra = getattr(results.costs, "new_build_infra", None)
+    if nb_tech is not None and nb_infra is not None:
+        _infra_ids = [i.id for i in technologies.infra.entities]
+        _df = pd.concat([
+            _long2(tech_ids, "item_id", periods, "period", np.asarray(nb_tech) / 1000, "cost_beur"),
+            _long2(_infra_ids, "item_id", periods, "period", np.asarray(nb_infra) / 1000, "cost_beur"),
+        ], ignore_index=True)
+        _save_table(con, "new_build_cost", _df, pk=["item_id", "period"])
+
     # === VOLL penalty (B€/y), already inside system_costs' 'variable' line;
     # see results_system_costs.py ===
     voll = getattr(results.costs, "voll", None)

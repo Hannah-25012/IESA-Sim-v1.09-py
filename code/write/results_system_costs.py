@@ -103,6 +103,16 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
                                       * infra_investments[:, iJ] * inv_cost_infra[:, iJ])
     results.costs.capital_new_investment = capital_new
 
+    # Lump-sum cost of what is BUILT in each period (build quantity x overnight
+    # cost, no annuity), per technology and infrastructure item, M EUR. This is
+    # the annual-spending view that CBS gross fixed capital formation reports;
+    # capital_new_investment above is an annuity charge and is not. Same
+    # placeholder exclusions and same scope (infrastructure included) as above.
+    # In the base year the models book the whole existing fleet as an
+    # investment, so the first period is not real new build.
+    results.costs.new_build_tech = tech_investments * inv_cost * not_placeholder[:, None]
+    results.costs.new_build_infra = infra_investments * inv_cost_infra
+
     # Fixed costs
     cost_coord = np.array(cost_categories) == 'fixed operational'
     system_costs[cost_coord, :] = np.sum(tech_stock * fom_cost, axis=0)

@@ -289,7 +289,7 @@ def _build_settings(overrides: Optional[dict]) -> dict:
 # out of the default payload since live job results (_run_job) and the
 # existing single-scenario Load path only ever need the cheap 3, while
 # multi-scenario comparison (run.html's Compare flow) wants more per call.
-_EXTRA_OUTPUT_SERIES = {"sectoral_emissions", "technology_stock", "technology_use", "prices", "primary_energy", "final_energy", "capital_new_investment", "voll_cost", "voll_cost_at_ceiling"}
+_EXTRA_OUTPUT_SERIES = {"sectoral_emissions", "technology_stock", "technology_use", "prices", "primary_energy", "final_energy", "capital_new_investment", "new_build_cost", "voll_cost", "voll_cost_at_ceiling"}
 
 
 def _summarize_output(scenario_name: str, extra: frozenset[str] = frozenset()) -> dict:
@@ -345,6 +345,14 @@ def _summarize_output(scenario_name: str, extra: frozenset[str] = frozenset()) -
                     "SELECT period, cost_beur FROM capital_new_investment ORDER BY period")
             except duckdb.Error:
                 result["capital_new_investment"] = []
+
+        # Lump-sum cost of what is built per period (B EUR), technologies and infrastructure; see results_system_costs.py.
+        if "new_build_cost" in extra:
+            try:
+                result["new_build_cost"] = rows(
+                    "SELECT period, SUM(cost_beur) AS cost_beur FROM new_build_cost GROUP BY period ORDER BY period")
+            except duckdb.Error:
+                result["new_build_cost"] = []
 
         # VOLL penalty already contained in 'variable'; Opt has no equivalent.
         if "voll_cost" in extra:
