@@ -68,3 +68,51 @@ def load_leg_carry(db_path, technologies, activities):
     activities.emissions.prices.prev = Struct(yearly=emis)
     technologies.balancers.generators.prev = Struct(NUF=NUF, CR=CR, CF=CF)
     return {"energy_activities": len(energy_names), "generators": len(gen)}
+
+
+def load_inherited_vintages(db_path, technologies):
+    """Investments made BEFORE this run's first period (rows of the seeded DB's fleet_vintage table: key1 = technology or infrastructure id, key2 = period,
+    value = stock units, written by handoff_tier1 for every Sim/Opt leg that continues an earlier run), each with the overnight cost of the period it
+    was built in. results_system_costs.py charges them in capital_new_investment for as long as they live, so a later leg's like-for-like capital covers
+    the whole fleet like Opt's (Opt charges the same rows as 'capex_inherited'); without them a leg only charges what it builds itself and its cost falls
+    round after round. Attaches `technologies.inherited_vintages` = {"tech": [(index, year, units x cost)], "infra": [...]}. A run without that table
+    (a native or continuous run) gets none, and a failure here never stops a run: the leg then just reports its own vintages, as before."""
+    out = {"tech": [], "infra": [], "base_rows": []}
+    technologies.inherited_vintages = out
+    try:
+        con = duckdb.connect(db_path, read_only=True)
+        try:
+            have = {r[0] for r in con.execute("show tables").fetchall()}
+            if "fleet_vintage" not in have and "leg_base_vintage" not in have:
+                return 0
+            tech_idx = {t: i for i, t in enumerate(technologies.balancers.ids)}
+            infra_idx = {t: i for i, t in enumerate(technologies.infra.ids)} if hasattr(technologies.infra, "ids") else {}
+            # A merged database leaves most (item, period) costs empty and Sim carries the nearest earlier value forward (mod0_load_duckdb._pivot_carry),
+            # so the cost of a vintage is the latest non-empty value at or before its period (the first later one if there is none).
+            def _costs(sql):
+                d = {}
+                for k, p, v in con.execute(sql).fetchall():
+                    d.setdefault(k, []).append((int(p), float(v)))
+                for k in d:
+                    d[k].sort()
+                return d
+            tcost = _costs("select tech_id, period, investment from technology_costs where investment is not null")
+            icost = _costs("select infra_id, period, investment from infrastructure_costs where investment is not null") if "infrastructure_costs" in have else {}
+            def _at(table, key, period):
+                allv = table.get(key, [])
+                got = [v for p, v in allv if p <= period]
+                return got[-1] if got else (allv[0][1] if allv else None)   # nothing earlier: the loader back-fills from the first later value
+            rows = con.execute("select key1, key2, value from fleet_vintage where value > 0").fetchall() if "fleet_vintage" in have else []
+            base = con.execute("select key1, key2, value from leg_base_vintage where value > 0").fetchall() if "leg_base_vintage" in have else []
+            out["base_rows"] = [(k, int(p), float(u)) for k, p, u in base]
+            for key, period, units in rows + base:
+                if key in tech_idx and _at(tcost, key, int(period)) is not None:
+                    out["tech"].append((tech_idx[key], int(period), float(units) * _at(tcost, key, int(period))))
+                elif key in infra_idx and _at(icost, key, int(period)) is not None:
+                    out["infra"].append((infra_idx[key], int(period), float(units) * _at(icost, key, int(period))))
+        finally:
+            con.close()
+    except Exception as e:
+        print(f"inherited vintages not loaded ({e}); capital_new_investment covers this run's own investments only")
+        out["tech"], out["infra"], out["base_rows"] = [], [], []
+    return len(out["tech"]) + len(out["infra"])

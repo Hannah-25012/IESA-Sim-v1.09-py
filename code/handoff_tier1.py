@@ -616,6 +616,24 @@ def seed_sim_from_sim(sim_db: str, merged_db: str, out_db: str, start: int, harv
                   and i.period > {_lower('infrastructure_investments')}""")
         vintage = _vintage_report(con)
 
+        # --- base vintage (Sim legs only; Opt never reads it). fleet_vintage leaves out the original run's first period (the calibrated initial
+        # year: for Opt the stock handed over is sunk), but a continuous Sim run's capital_new_investment charges it, so a leg that wants its
+        # like-for-like capital to match the continuous run needs those rows too. They are kept apart in leg_base_vintage: the rows the anchor
+        # run itself carried (its saved base_vintage table, written by results_system_costs/mod6 when it was a leg) plus, when the anchor is the
+        # original run (no such table) or in classic mode where its first period was left out above, the anchor's own first-period investments.
+        con.execute("DROP TABLE IF EXISTS leg_base_vintage")
+        con.execute("CREATE TABLE leg_base_vintage (key1 VARCHAR, key2 INTEGER, value DOUBLE)")
+        if "base_vintage" in sim_tables:
+            con.execute("INSERT INTO leg_base_vintage SELECT key1, key2, value FROM sim_res.base_vintage WHERE value > 0")
+        if "technology_investments" in sim_tables and ("base_vintage" not in sim_tables or (P is None and not anchor_is_leg)):
+            con.execute("""INSERT INTO leg_base_vintage
+                select t.id, i.period, i.investment from sim_res.technology_investments i join technologies t on i.tech_id = t.id
+                where i.period = (select min(period) from sim_res.technology_investments) and i.investment > 0""")
+            if "infrastructure_investments" in sim_tables:
+                con.execute("""INSERT INTO leg_base_vintage
+                    select f.id, i.period, i.investment from sim_res.infrastructure_investments i join infrastructure f on i.infra_id = f.id
+                    where i.period = (select min(period) from sim_res.infrastructure_investments) and i.investment > 0""")
+
         # --- leg mode: the expiry schedule and the carried previous-period state (see the docstring) ---
         leg = None
         if P is not None:

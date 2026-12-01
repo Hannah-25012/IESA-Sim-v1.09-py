@@ -91,6 +91,20 @@ def results_system_costs(dimensions, parameters, activities, technologies, resul
             alive = (periods_years[iP] - periods_years[iJ]) < tech_lifetimes
             capital_new[iP] += np.sum(alive * not_placeholder * annuity_fact
                                       * tech_investments[:, iJ] * inv_cost[:, iJ])
+    # Investments made before this run's first period (a leg that continues an earlier run: leg_carry.load_inherited_vintages) keep their annuity
+    # for as long as they live, as Opt charges them ('capex_inherited'); otherwise a leg's capital falls round after round.
+    inherited = getattr(technologies, 'inherited_vintages', None) or {"tech": [], "infra": []}
+    # Rows at or after this run's first period are skipped: that period's own investments are already in tech_investments (no double count).
+    for idx, year, cost in inherited["tech"]:
+        if year < periods_years[0] and not_placeholder[idx]:
+            alive_old = (periods_years - year) < tech_lifetimes[idx]
+            capital_new += alive_old * (periods_years >= year) * annuity_fact[idx] * cost
+    for idx, year, cost in inherited["infra"]:
+        if year >= periods_years[0]:
+            continue
+        alive_old = (periods_years - year) < float(technologies.infra.costs.lifetimes[idx])
+        capital_new += alive_old * (periods_years >= year) * annuity_fact_infra[idx] * cost
+
     # Infrastructure (pipes, cables) is included, as in Opt's capex: its build
     # history is saved as infrastructure_investments, so it has the same
     # vintage logic as the technologies above.

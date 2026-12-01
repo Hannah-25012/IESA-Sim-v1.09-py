@@ -554,6 +554,13 @@ def save_excel_duckdb(types, activities, technologies, agents, results, db_path)
             pd.DataFrame({"period": periods, "cost_beur": np.asarray(capital_new).reshape(-1) / 1000}),
             pk="period", fks=[("period", "periods", "period")])
 
+    # === the investments before this run's first period that its capital_new_investment charged (leg runs only; the next leg reads them back
+    # as its base_vintage, see handoff_tier1 leg_base_vintage). Units of stock, one row per technology/infrastructure id and period. ===
+    _inh = getattr(technologies, "inherited_vintages", None) or {}
+    if _inh.get("base_rows"):
+        _save_table(con, "base_vintage",
+            pd.DataFrame(_inh["base_rows"], columns=["key1", "key2", "value"]))
+
     # === lump-sum cost of what is built per period (B EUR; one row per
     # technology or infrastructure item and period), see results_system_costs.py ===
     nb_tech = getattr(results.costs, "new_build_tech", None)

@@ -158,6 +158,10 @@ def main(settings):
         technologies.infra.entities = infra_entities
         print(f"Time elapsed: {time.perf_counter() - t_start:.2f} seconds")
 
+        # Earlier investments of a leg that continues a run (fleet_vintage in the seeded DB): charged in capital_new_investment (leg_carry.py).
+        from leg_carry import load_inherited_vintages
+        print(f"inherited vintages loaded: {load_inherited_vintages(db_path, technologies)}")
+
         if leg_mode:
             from leg_carry import load_leg_carry
             print(f"leg_mode: carried previous-period state loaded: {load_leg_carry(db_path, technologies, activities)}")
