@@ -92,6 +92,10 @@ def main(settings):
     # invest_ccus_technologies.py's own LCOP fallback tier is untouched - a
     # prior session confirmed it's dead code, unreachable with real data.
     frozen_mix = settings.get('frozen_mix', False)
+    # frozen_from (a year) - with frozen_mix on, freeze the technology mix only for periods AFTER this year. Periods up to and including it run
+    # exactly as a normal run, so a "nothing changes" baseline can start from the normal Sim's own values at that year (e.g. 2025) instead of
+    # diverging from the first period. Unset = frozen in every period, as before.
+    frozen_from = settings.get('frozen_from')
     # Policy-subsidy counterfactual - on by default (byte-identical to every
     # run before this setting existed). When false, zeroed right after
     # load_from_duckdb below, before either invest_tech_LCOPs.py (which
@@ -204,7 +208,8 @@ def main(settings):
             print(f"-Determining investments for the period: {periods[iP]}...")
             activities, technologies = mod2_invest(
                 dimensions, parameters, activities, technologies, agents, policies, iP,
-                foresight_reference=foresight_reference, frozen_mix=frozen_mix, leg_mode=leg_mode,
+                foresight_reference=foresight_reference,
+                frozen_mix=frozen_mix and (frozen_from is None or periods[iP] > frozen_from), leg_mode=leg_mode,
                 debug_dump=debug_dump
             )
             print("-Investment module routine complete.")

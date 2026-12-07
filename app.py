@@ -213,6 +213,8 @@ _DEFAULT_SETTINGS = {
     # any activity/technology with zero existing stock, since there's no
     # current mix to freeze there.
     "frozen_mix": False,
+    # With frozen_mix: freeze the mix only for periods after this year (earlier periods run as a normal Sim run). None = every period.
+    "frozen_from": None,
     # Policy-subsidy counterfactual - on by default (byte-identical to every
     # run before this setting existed: subsidies/feed-ins apply normally,
     # same as always). When false, policies.subsidies.values and
@@ -278,6 +280,7 @@ def _build_settings(overrides: Optional[dict]) -> dict:
         "foresight_source": merged["foresight_source"],
         "foresight_opt_db": merged["foresight_opt_db"],
         "frozen_mix": merged["frozen_mix"],
+        "frozen_from": merged["frozen_from"],
         "apply_subsidies": merged["apply_subsidies"],
         "leg_mode": merged["leg_mode"],
         "debug_dump": merged["debug_dump"],
