@@ -262,6 +262,39 @@ def disp_power(dimensions, parameters, activities, technologies, profiles, tech_
         if nId:
             print(f"CONV iP={iP} iter={iIp} relax={DEMAND_RELAXATION} resid={conv_change / max(conv_total, 1e-12):.5f} ex_xc={conv_ex / max(conv_total, 1e-12):.5f} links={conv_xc / max(conv_total, 1e-12):.5f}", flush=True)
 
+    # Settle step: the last pass rescheduled batteries and load shifting after the
+    # generators ran, so the link flows above answer a demand that has since moved.
+    # With that flexible demand now fixed, take each node's spare again, set the
+    # link flows from it, and dispatch the generators once more. Each hour uses
+    # only its own balance.
+    def _generators():
+        return disp_power_generators(
+            gen_vom, gen_balance_hourly, gen_availability_hourly,
+            gen_xc_costs_hourly, gen_per_elec, elec_demand_hourly_new,
+            prices_hourly, voll,
+            xc_to_idx, xc_from_actidx, xc_from_elecidx, xc_supply, xc_efficiencies, xc_vom, elec_is_nl,
+            shed_per_elec, shed_maxdemand_hourly, shed_mindemand_hourly, shed_vom, gen_is_voll,
+            elec_demand_ex_xc_hourly
+        )
+
+    _, _, net_available_hourly = _generators()
+    xc_use_hourly = disp_power_interconnectors(
+        xc_efficiencies, xc_vom, xc_per_elec, elec_prices_hourly, xc_demand, net_available_hourly,
+        xc_fixed_fraction
+    )
+    for iAk in range(nAk):
+        from_here = xc_per_elec[:, iAk, :].any(axis=0)
+        to_here = xc_per_elec[iAk, :, :].any(axis=0)
+        elec_demand_hourly_new[:, iAk] = (
+            elec_demand_ex_xc_hourly[:, iAk]
+            + (xc_demand[:, from_here] * xc_use_hourly[:, from_here]).sum(axis=1)
+            + (xc_supply[:, to_here] * xc_use_hourly[:, to_here]).sum(axis=1)
+        )
+    if hv_node is not None and np.isfinite(xc_fixed_fraction).any():
+        shift_pinned_trade(xc_use_hourly, xc_fixed_fraction, xc_per_elec, xc_demand, xc_supply,
+                           elec_demand_hourly_new, hv_node, gen_availability_hourly[:, weather_hv].sum(axis=1))
+    gen_use_hourly, elec_prices_hourly, _ = _generators()
+
     # Display message
     if nId:
         print('---End of the power dispatch iterations.')
