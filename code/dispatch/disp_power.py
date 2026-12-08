@@ -6,7 +6,7 @@ from disp_power_generators import disp_power_generators
 from disp_power_shedding import disp_power_shedding
 from disp_power_loadshifting import disp_power_loadshifting
 from disp_power_batteries import disp_power_batteries
-from disp_power_interconnectors import disp_power_interconnectors
+from disp_power_interconnectors import disp_power_interconnectors, shift_pinned_trade
 
 # Blend factor between the previous and the newly computed hourly demand each
 # iteration of the power-dispatch loop: 1.0 = jump straight to the new demand
@@ -16,6 +16,13 @@ from disp_power_interconnectors import disp_power_interconnectors
 # between two states every iteration instead of settling. Override with the
 # IESA_DEMAND_RELAXATION environment variable for experiments.
 DEMAND_RELAXATION = float(os.environ.get("IESA_DEMAND_RELAXATION", "1.0"))
+
+# Calibration of the pinned trade the dispatch starts from, {year: {technology id:
+# PJ}}, Sim only (the database pins that IESA-Opt reads are unchanged). The
+# surplus-hour rule (shift_pinned_trade) raises exports and cuts imports above
+# this starting point, so that the final annual totals land back on the pinned
+# CBS values.
+HISTORICAL_TRADE_BASE_ADJUST = {2025: {'PEU01_03': -7.0, 'PNL04_01': 5.7}}
 
 def disp_power(dimensions, parameters, activities, technologies, profiles, tech_use_hourly, prices_hourly, iP, nId):
 
@@ -66,7 +73,16 @@ def disp_power(dimensions, parameters, activities, technologies, profiles, tech_
         _umin, _umax = _stocks.use_min[_idx, iP], _stocks.use_max[_idx, iP]
         _nominal = (technologies.balancers.stocks.evolution[_idx, iP] * technologies.balancers.cap2acts[_idx])
         _pinned = np.isfinite(_umin) & np.isfinite(_umax) & (_umin == _umax) & (_nominal > 0)
-        xc_fixed_fraction[_pinned] = np.clip(_umin[_pinned] / _nominal[_pinned], 0.0, 1.0)
+        _adjust = HISTORICAL_TRADE_BASE_ADJUST.get(int(activities.periods[iP]), {})
+        _delta = np.array([_adjust.get(t, 0.0) for t in np.array(technologies.balancers.ids)[_idx]])
+        xc_fixed_fraction[_pinned] = np.clip((_umin + _delta)[_pinned] / _nominal[_pinned], 0.0, 1.0)
+
+    # Wind and solar generators on the NL high-voltage node, for the pinned-trade
+    # surplus rule (see shift_pinned_trade).
+    hv_node = list(activities_elec).index('Electricity NL - HV') if 'Electricity NL - HV' in activities_elec else None
+    if hv_node is not None:
+        _profiles = np.array(technologies.balancers.profiles)[tech_generators_coord]
+        weather_hv = gen_per_elec[:, hv_node] & np.array([str(p).startswith(('Wind', 'Sun')) for p in _profiles])
 
     # Display header of the price table
     if nId:
@@ -235,6 +251,10 @@ def disp_power(dimensions, parameters, activities, technologies, profiles, tech_
             if DEMAND_RELAXATION != 1.0:
                 elec_demand_hourly_new[:, iAk] = prev_demand_new + DEMAND_RELAXATION * (elec_demand_hourly_new[:, iAk] - prev_demand_new)
                 elec_demand_ex_xc_hourly[:, iAk] = prev_demand_ex_xc + DEMAND_RELAXATION * (elec_demand_ex_xc_hourly[:, iAk] - prev_demand_ex_xc)
+
+        if hv_node is not None and np.isfinite(xc_fixed_fraction).any():
+            shift_pinned_trade(xc_use_hourly, xc_fixed_fraction, xc_per_elec, xc_demand, xc_supply,
+                               elec_demand_hourly_new, hv_node, gen_availability_hourly[:, weather_hv].sum(axis=1))
 
         # Relative demand change this iteration (0 = settled) - one line per
         # iteration so the number of passes needed to converge can be read

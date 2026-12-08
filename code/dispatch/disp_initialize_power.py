@@ -5,6 +5,19 @@ import numpy as np
 # in disp_initialize_power).
 BYPRODUCT_FUEL_ACTIVITIES = ('Blast Furnace Gas',)
 
+# Calibration bid markup in EUR/MWh, {technology id: {year: markup}}. Added to a
+# generator's cost in the hourly merit order only (it therefore also sets the
+# price in hours where that plant is marginal); reported system costs still use
+# the plant's real VOM. Old coal (PNL01_01) is cheaper than gas on paper: 150
+# puts it behind the gas plants in the historical years. In 2022 this lowers coal
+# power below CBS and raises gas power above it.
+HISTORICAL_BID_MARKUP = {'PNL01_01': {2022: 150.0, 2025: 150.0}}
+
+# 'Flat' generators whose annual use_max IS still applied as the same cap in
+# every hour. Biomass - Power NL only: uncapped it burns far more biomass than CBS
+# reports (2025: 9.0 TWh of biomass power against 5.1).
+HOURLY_CAPPED_FLAT = ('PNL01_12',)
+
 def disp_initialize_power(dimensions, activities, technologies, profiles, tech_use_hourly, iP):
 
     # Extract Parameters
@@ -122,7 +135,10 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
 
     # Get the generators descriptions
     generator_techs = [t for t in tech_entities if tech_generators_coord[t.idx]]
-    gen_vom = vom_cost[tech_generators_coord]
+    gen_vom = np.array(vom_cost[tech_generators_coord], dtype=float)
+    for iG, tech_id in enumerate(np.array(technologies.balancers.ids)[tech_generators_coord]):
+        markup = HISTORICAL_BID_MARKUP.get(tech_id, {}).get(int(activities.periods[iP]), 0.0)
+        gen_vom[iG] += markup / 3.6  # EUR/MWh -> M EUR/PJ
     tech_subsector = np.array(tech_subsector)
     # Which of these nG generators are the VOLL/undispatched-electricity
     # placeholder (subsector=='Undispatched', e.g. PNL_UD/PNL_UD_LV) rather
@@ -177,12 +193,19 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
     gen_profile_matrix = np.column_stack([profile_shape_by_type[gen.profile] for gen in generator_techs])  # (nH, nG)
     gen_availability_hourly[:, :] = gen_profile_matrix * generators_activity[None, :]
 
-    # Annual use ceiling (technology_stocks.use_max) for generators: scale the
-    # hourly availability so its annual total cannot exceed it.
+    # Annual use ceiling (technology_stocks.use_max) for weather-driven
+    # generators, and the HOURLY_CAPPED_FLAT plants: scale the hourly availability
+    # so its annual total cannot exceed it. Other dispatchable ('Flat' profile)
+    # plants are NOT capped: their
+    # use_max values are annual 2022/2025 CBS calibration totals, and applying
+    # them as the same cap in every hour left the plants unable to run in peak
+    # hours (lost load). Their output is compared with CBS afterwards instead.
     _use_max = getattr(technologies.balancers.stocks, 'use_max', None)
     if _use_max is not None:
         _gen_cap = _use_max[tech_generators_coord, iP]
         for iG in np.where(np.isfinite(_gen_cap))[0]:
+            if generator_techs[iG].profile == 'Flat' and np.array(technologies.balancers.ids)[tech_generators_coord][iG] not in HOURLY_CAPPED_FLAT:
+                continue
             _avail = gen_availability_hourly[:, iG].sum()
             if _avail > _gen_cap[iG] > 0:
                 gen_availability_hourly[:, iG] *= _gen_cap[iG] / _avail

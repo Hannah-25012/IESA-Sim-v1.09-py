@@ -1,6 +1,35 @@
 # File to dispatch interconnectors
 import numpy as np
 
+def shift_pinned_trade(xc_use_hourly, xc_fixed_fraction, xc_per_elec, xc_demand, xc_supply,
+                       elec_demand_hourly, node, weather_available_hourly):
+    """Surplus rule for pinned (historical) trade. In an hour where the wind and
+    solar available on `node` exceed its demand, first stop that hour's pinned
+    imports, then export more, up to the link's capacity. Each hour uses only its
+    own balance. The annual trade therefore departs from the pinned totals by what
+    would otherwise have been curtailed. Changes xc_use_hourly and
+    elec_demand_hourly (nH,nAk, with the pinned flows already in it) in place."""
+    surplus = np.maximum(weather_available_hourly - elec_demand_hourly[:, node], 0.0)
+    nH = len(surplus)
+    for imports in (True, False):
+        for iI in np.where(np.isfinite(xc_fixed_fraction))[0]:
+            to_n, from_n = (n[0] for n in np.where(xc_per_elec[:, :, iI]))
+            if (to_n if imports else from_n) != node:
+                continue
+            before = np.array(xc_use_hourly[:, iI], copy=True)
+            if imports:
+                delivered = -xc_supply[:, iI] * before
+                take = np.minimum(surplus, delivered)
+                after = before * (1.0 - np.divide(take, delivered, out=np.zeros(nH), where=delivered > 0))
+            else:
+                take = np.minimum(surplus, xc_demand[:, iI] * (1.0 - before))
+                after = before + np.divide(take, xc_demand[:, iI], out=np.zeros(nH), where=xc_demand[:, iI] > 0)
+            surplus = surplus - take
+            xc_use_hourly[:, iI] = after
+            elec_demand_hourly[:, from_n] += xc_demand[:, iI] * (after - before)
+            elec_demand_hourly[:, to_n] += xc_supply[:, iI] * (after - before)
+
+
 def disp_power_interconnectors(xc_efficiencies, xc_vom, xc_per_elec, elec_prices_hourly,
                                 xc_demand, net_available_hourly, xc_fixed_fraction=None):
 
@@ -103,7 +132,8 @@ def disp_power_interconnectors(xc_efficiencies, xc_vom, xc_per_elec, elec_prices
 
         # A pinned annual flow (technology_stocks.use_min == use_max, e.g. the
         # observed 2025 import/export totals) overrides the price/need logic:
-        # a constant share of nominal capacity every hour.
+        # a constant share of nominal capacity every hour (shift_pinned_trade
+        # above then moves it away from wind/solar surplus hours).
         if xc_fixed_fraction is not None and np.isfinite(xc_fixed_fraction[iI]):
             fraction = np.full_like(fraction, xc_fixed_fraction[iI], dtype=float)
 

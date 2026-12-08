@@ -34,6 +34,14 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
     stocks_obj = technologies.balancers.stocks
     tech_use_cap = getattr(stocks_obj, 'use_max', None)
     tech_use_cap = None if tech_use_cap is None else tech_use_cap[:, iP]
+    # Pinned interconnectors (use_min == use_max) are left exactly as the power
+    # dispatch set them. The export link's activity ('Electricity EU') is not
+    # 'hourly', so this loop would otherwise cut it back to use_max and discard
+    # the extra export from wind/solar surplus hours.
+    pinned_link = np.zeros(nTb, dtype=bool)
+    use_min = getattr(stocks_obj, 'use_min', None)
+    if use_min is not None and tech_use_cap is not None:
+        pinned_link = (np.array(tech_categories) == 'XC Trade') & (use_min[:, iP] == tech_use_cap)
     tech_use = np.sum(tech_use_hourly, axis=0)
     tech_use_delta = np.zeros((nTb, nIb))  # Preallocate (in units of activity)
     for iI in range(nIb):
@@ -66,6 +74,7 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
                     coord = coord_i4
                 else:
                     coord = coord_i3
+                coord = coord & ~pinned_link
 
                 # Calculate the use factor of each technology in the selection
                 if activity_gap > 0:
@@ -83,8 +92,8 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
 
                 # Update the hourly profile use
                 if iI == nIb - 1:
-                    tech_sel = np.where(coord_tech_act)[0]
-                    nT = np.sum(coord_tech_act)
+                    tech_sel = np.where(coord_tech_act & ~pinned_link)[0]
+                    nT = len(tech_sel)
                     for iT in range(nT):
                         tech_use_hourly[:, tech_sel[iT]] = tech_use[tech_sel[iT]] * profile_shape_by_type[hourly_profile_tech[tech_sel[iT]]]
         
