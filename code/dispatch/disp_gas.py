@@ -2,7 +2,7 @@
 import numpy as np
 
 def disp_gas(dimensions, parameters, activities, technologies, profiles, policies,
-             tech_use_hourly, prices_hourly, iP):
+             tech_use_hourly, prices_hourly, iP, final_pass=True):
 
     # Extract Parameters
     nH  = dimensions['nH']
@@ -45,6 +45,36 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
     taxes_values = policies.taxes.values
     taxes_idx_by_name = {name: i for i, name in enumerate(taxes_activities)}
     feedin_idx_by_name = {name: i for i, name in enumerate(feedin_activities)}
+    # A gas tax is a tax on gas delivered to its users, and it sits inside the gas price (that is how it reaches buyers). Gas that a
+    # compressor moves from one gas network to another is not delivered to a user, so it must not carry the tax it was charged on the
+    # first network into the second network's cost: the second network adds its own tax once. Without this the HD and LD prices
+    # feed each other through the compressors and each pass added the tax again (10 EUR/GJ in 2035 became about 13 on HD).
+    gas_network_tax = np.zeros(len(activities_names))
+    for a in gaseous_activities:
+        if a.name in taxes_idx_by_name:
+            gas_network_tax[a.idx] = taxes_values[taxes_idx_by_name[a.name], iP]
+
+    # Opposite one-to-one gas moves between two gas networks (HD to LD and LD to HD compressors): (technology i, technology j).
+    # Dispatch sets each one's use as a share of its own network's residual demand, and each residual includes the other one's use, so
+    # without a netting step both run all year and the amount going round in circles grows with the number of iterations. Only the net
+    # flow means anything, so the smaller of the two is taken off both in every hour (each network's balance does not change).
+    dispatch_flags = np.array(dispatchType_tech) == 'Daily dispatch'
+    opposite_moves = []
+    for act_a in gaseous_activities:
+        for tech_i in act_a.technologies:
+            i = tech_i.idx
+            if not dispatch_flags[i] or activity_balances[i, act_a.idx] <= 0:
+                continue
+            for act_b in gaseous_activities:
+                if act_b.idx == act_a.idx or activity_balances[i, act_b.idx] >= 0:
+                    continue
+                for tech_j in act_b.technologies:
+                    j = tech_j.idx
+                    if j <= i or not dispatch_flags[j] or activity_balances[j, act_b.idx] <= 0 or activity_balances[j, act_a.idx] >= 0:
+                        continue
+                    if np.allclose([activity_balances[i, act_a.idx], -activity_balances[i, act_b.idx],
+                                    activity_balances[j, act_b.idx], -activity_balances[j, act_a.idx]], 1.0):
+                        opposite_moves.append((i, j))
 
     # First we solve the yearly balance of operations
     # Dispatch technologies must meet the demand for all operation technologies
@@ -118,6 +148,24 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
         tech_use_hourly[:, coord_dispatch] = techUse_hourly_iTd
         tech_use = np.sum(tech_use_hourly, axis=0)
 
+    # The opposite compressors are netted once, here, and only in the last dispatch iteration. The use values carry over from one
+    # iteration to the next and each iteration sizes its supply against them, so netting an earlier one moves the settled state and
+    # leaves the networks short. Each network's balance is untouched by the netting itself.
+    # The gas prices are set after that, so each price weighs the flows that really happen (pricing inside the dispatch pass made a
+    # network's price use the other network's compressor as it stood before that network was dispatched).
+    if final_pass:
+        for i, j in opposite_moves:
+            circulating = np.minimum(tech_use_hourly[:, i], tech_use_hourly[:, j])
+            tech_use_hourly[:, i] -= circulating
+            tech_use_hourly[:, j] -= circulating
+    for activity in gaseous_activities:
+        coord_act = np.zeros(len(activities_names), dtype=bool)
+        coord_act[activity.idx] = True
+        coord_main = np.zeros(nTb, dtype=bool)
+        coord_main[[t.idx for t in activity.technologies]] = True
+        coord_tech = coord_main & (np.array(dispatchType_tech) != 'Gas buffer')
+        tech_use = np.sum(tech_use_hourly, axis=0)
+
         # Identify the price value
         coord_noact = ~coord_act
 
@@ -143,7 +191,7 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
             term1 = np.sum( tech_use[coord_prices] *
                            (vom_cost[coord_prices] - feedin_effect_tech) ) # weighted yearly average numerator (vom cost adjusted for feedin)
             A = tech_use_hourly[:, coord_prices]
-            B = prices_hourly[:, coord_noact]
+            B = prices_hourly[:, coord_noact] - gas_network_tax[coord_noact]   # other gas networks' prices are taken net of their own tax
             C = activity_balances[coord_prices, :][:, coord_noact]
             term2 = np.sum( A * np.dot(B, C.T) ) # weighted yearly average fuel cost component
             act_price = (term1 - term2) / np.sum(tech_use[coord_prices])

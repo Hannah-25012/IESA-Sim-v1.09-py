@@ -28,7 +28,7 @@ def disp_energy_intrayearly(dimensions, parameters, activities, technologies,
     # Time counter
     t_opt = time.time()
     tech_use_hourly, prices_hourly, tech_stock = disp_gas(dimensions, parameters, activities, technologies, 
-                                                          profiles, policies, tech_use_hourly, prices_hourly, iP)
+                                                          profiles, policies, tech_use_hourly, prices_hourly, iP, final_pass=bool(nId))
 
     # Time counter report
     if nId:
