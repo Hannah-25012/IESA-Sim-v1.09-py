@@ -1,5 +1,6 @@
 # File to initialize power dispatch
 import numpy as np
+from disp_energy_balance import CAPPED_PERIODS
 
 # Fuels that are a byproduct of another technology (see the must-run handling
 # in disp_initialize_power).
@@ -193,15 +194,16 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
     gen_profile_matrix = np.column_stack([profile_shape_by_type[gen.profile] for gen in generator_techs])  # (nH, nG)
     gen_availability_hourly[:, :] = gen_profile_matrix * generators_activity[None, :]
 
-    # Annual use ceiling (technology_stocks.use_max) for weather-driven
-    # generators, and the HOURLY_CAPPED_FLAT plants: scale the hourly availability
-    # so its annual total cannot exceed it. Other dispatchable ('Flat' profile)
-    # plants are NOT capped: their
-    # use_max values are annual 2022/2025 CBS calibration totals, and applying
-    # them as the same cap in every hour left the plants unable to run in peak
-    # hours (lost load). Their output is compared with CBS afterwards instead.
+    # Annual use ceiling (technology_stocks.use_max) for weather-driven generators and the
+    # HOURLY_CAPPED_FLAT plants, in the calibration years only (CAPPED_PERIODS): scale the hourly
+    # availability so its annual total cannot exceed it. From 2030 on Sim assumes the stock exists and
+    # runs it as far as the hours allow; anything the stock cannot cover is penalised in the next period
+    # through the scarcity price (see disp_energy_balance.py). Other dispatchable ('Flat' profile)
+    # plants are NOT capped even then: their use_max values are annual 2022/2025 CBS calibration totals,
+    # and applying them as the same cap in every hour left the plants unable to run in peak hours (lost
+    # load). Their output is compared with CBS afterwards instead.
     _use_max = getattr(technologies.balancers.stocks, 'use_max', None)
-    if _use_max is not None:
+    if _use_max is not None and activities.periods[iP] in CAPPED_PERIODS:
         _gen_cap = _use_max[tech_generators_coord, iP]
         for iG in np.where(np.isfinite(_gen_cap))[0]:
             if generator_techs[iG].profile == 'Flat' and np.array(technologies.balancers.ids)[tech_generators_coord][iG] not in HOURLY_CAPPED_FLAT:
@@ -218,17 +220,17 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
     # (135 vs an electricity price of 27-43) switched it off, 18.6 -> 2.2 PJ
     # of output from 2022 to 2025, where IESA-Opt holds 11.5 PJ (= the whole
     # BFG supply / the plant's 1.96 gas per unit of electricity). Two parts:
-    # (1) cap annual availability at that supply, (2) drop the plant's fuel
+    # (1) cap annual availability at the gas left over, (2) drop the plant's fuel
     # and carbon cost from its merit-order cost (its emissions are still
     # reported from tech_use x activity_balances elsewhere, untouched).
-    # Limitation: the whole supply is offered to the generators; other BFG
-    # consumers (CHP BFG) are not netted off.
+    # Left over = what the producers actually run minus what the other consumers
+    # (CHP BFG) burn, both from this year's current balancing pass.
     for byproduct in BYPRODUCT_FUEL_ACTIVITIES:
         if byproduct not in activities_names:
             continue
         iBy = activities_names.index(byproduct)
-        producers = activity_balances[:, iBy] > 0
-        supply = np.sum(tech_stock[producers] * cap2act[producers] * activity_balances[producers, iBy])
+        others = ~tech_generators_coord
+        supply = max(0.0, float(np.sum(tech_use_hourly[:, others], axis=0) @ activity_balances[others, iBy]))
         for iG in np.where(activity_balance_gen[:, iBy] < 0)[0]:
             max_energy = supply / -activity_balance_gen[iG, iBy]
             available = gen_availability_hourly[:, iG].sum()

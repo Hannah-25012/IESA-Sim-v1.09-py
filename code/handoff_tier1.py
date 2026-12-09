@@ -653,10 +653,11 @@ def seed_sim_from_sim(sim_db: str, merged_db: str, out_db: str, start: int, harv
             matrix_rows = con.execute(f"select count(*) from technology_stocks where dec_planned is not null and period >= {S}").fetchone()[0]
             # Sim reads these tables with "carry the nearest earlier value forward into a missing period" (mod0_load_duckdb._pivot_carry): a
             # merged database leaves most (technology, period) limits and costs empty and relies on that carry. A leg's period grid starts at
-            # `start`, so the carry has nothing before it and the limits set in earlier periods (a minimum stock of 1,050 set for 2022, say)
+            # `start`, so the carry has nothing before it and the limits set in earlier periods (a stock ceiling set for 2022, say)
             # would silently vanish. Write the carried value into the leg's own periods here, before the earlier periods are cut off.
             carried_fill = {}
-            for table, key, cols in (("technology_stocks", "tech_id", ("min", "max")),
+            # Technology minimums are NOT carried: the loader reads a blank minimum as no floor.
+            for table, key, cols in (("technology_stocks", "tech_id", ("max",)),
                                      ("technology_costs", "tech_id", ("investment", "fom", "vom")),
                                      ("infrastructure_stocks", "infra_id", ("min", "max")),
                                      ("infrastructure_costs", "infra_id", ("investment", "fom")),

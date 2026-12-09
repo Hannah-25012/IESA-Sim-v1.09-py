@@ -61,7 +61,11 @@ def post_prices(dimensions, parameters, activities, technologies, policies, iP):
             if activity.energy_idx is not None or activity.emission_idx is not None:
 
                 # Check the temporal resolution of the dispatch.
-                check_not_yearly = activity.resolution in ['daily', 'hourly', 'hourly-interconnected'] # In Matlab, check_not_yearly is the sum of comparisons; if zero then it is not yearly.
+                # The district-heat network ('Heat LT Network') is the one non-electric 'hourly' energy. No dispatch module writes
+                # an hourly price for it (only electricity and gas have one), so it kept the initialized price, which is 0 because
+                # it has no Primary-category technology. It is priced here like a yearly activity instead: at what its producers
+                # cost to run, weighted by their use (IESA-Opt prices it at the marginal producer, ~17 EUR/GJ in 2025).
+                check_not_yearly = activity.resolution in ['daily', 'hourly', 'hourly-interconnected'] and not (activity.resolution == 'hourly' and not activity.is_electricity) # In Matlab, check_not_yearly is the sum of comparisons; if zero then it is not yearly.
                 if not check_not_yearly:
 
                     # Select technologies that will be evaluated:
@@ -182,7 +186,7 @@ def post_prices(dimensions, parameters, activities, technologies, policies, iP):
     for iAe, act in enumerate(energy_activities):
 
         # Check the temporal resolution of the dispatch:
-        check_not_yearly = act.resolution in ['daily', 'hourly', 'hourly-interconnected']
+        check_not_yearly = act.resolution in ['daily', 'hourly', 'hourly-interconnected'] and not (act.resolution == 'hourly' and not act.is_electricity)
         if not check_not_yearly:
             if energy_scarcity[iAe] > 0:
                 old_price = energy_prices[iAe]

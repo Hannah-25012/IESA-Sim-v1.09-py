@@ -1,6 +1,10 @@
 # Function to determine the use of technologies
 import numpy as np
 
+# Calibration years: only here is technology_stocks.use_max applied as a ceiling on use (it holds the real
+# 2022/2025 totals). Later periods rely on stock x cap2act plus next-period scarcity pricing.
+CAPPED_PERIODS = (2022, 2025)
+
 def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use_hourly, report_gap, iP):
 
     # Export Parameters
@@ -28,12 +32,14 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
     coord_emission_act = np.array([a.is_emission for a in activities.entities])
 
     # Iterate in a loop
-    # Annual use ceiling per technology for this period (technology_stocks.use_max,
-    # NaN = none), e.g. real-world biomass use caps for already-past years. Binds
-    # on top of stock x cap2act; use_min is not enforced here.
+    # technology_stocks.use_max caps use only in the calibration years (CAPPED_PERIODS: the real
+    # 2022/2025 totals). From 2030 on Sim's own treatment of stocks applies: assume the stock
+    # exists (use <= stock x cap2act) and penalise any shortfall in the next period through the
+    # scarcity price. The use_max / use_min values are always read to recognise pinned interconnectors.
     stocks_obj = technologies.balancers.stocks
     tech_use_cap = getattr(stocks_obj, 'use_max', None)
     tech_use_cap = None if tech_use_cap is None else tech_use_cap[:, iP]
+    calibration_year = activities.periods[iP] in CAPPED_PERIODS
     # Pinned interconnectors (use_min == use_max) are left exactly as the power
     # dispatch set them. The export link's activity ('Electricity EU') is not
     # 'hourly', so this loop would otherwise cut it back to use_max and discard
@@ -47,8 +53,12 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
     for iI in range(nIb):
         for iA in range(nA):
 
-            # Do the loop for all activities except hourly and daily
-            if all(activity_resolution[iA] != resolution for resolution in ['daily', 'hourly']):
+            # Do the loop for all activities except daily ones and hourly electricity.
+            # Other 'hourly' activities (district heat 'Heat LT Network') have no
+            # hourly dispatch of their own, so they are balanced here like yearly ones;
+            # otherwise their producers never run while consumers still draw from them.
+            hourly_dispatched = activity_resolution[iA] == 'hourly' and activities.entities[iA].is_electricity
+            if activity_resolution[iA] != 'daily' and not hourly_dispatched:
 
                 # Identify the remaining gap
                 act_balance = tech_use[:, None] * activity_balances
@@ -58,7 +68,7 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
 
                 # Calculate the remaining use space of technologies
                 tech_use_max = tech_stock * cap2act
-                if tech_use_cap is not None:
+                if tech_use_cap is not None and calibration_year:
                     tech_use_max = np.where(np.isfinite(tech_use_cap), np.minimum(tech_use_max, tech_use_cap), tech_use_max)
                 rem_use = np.maximum(tech_use_max - tech_use, 0)
 

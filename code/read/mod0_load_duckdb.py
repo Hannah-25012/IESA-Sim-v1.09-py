@@ -409,7 +409,10 @@ def _load_technologies(con, periods, activities_names):
 
     stocks_df = con.execute("SELECT tech_id, period, dec_planned, min, max FROM technology_stocks").fetchdf()
     tech_stock_dec = _pivot(stocks_df, "tech_id", tech_balancers, "period", periods, "dec_planned")
-    tech_stock_min = _pivot_carry(stocks_df, "tech_id", tech_balancers, "period", periods, "min")
+    # A blank minimum means no floor, as in IESA-Opt. Carrying it forward held
+    # the 2022/2025 calibration floors (gas boilers, blast furnace) to 2050.
+    tech_stock_min = (stocks_df.pivot(index="tech_id", columns="period", values="min")
+                      .reindex(index=tech_balancers, columns=periods).fillna(0).to_numpy(dtype=float))
     tech_stock_max = _pivot_carry(stocks_df, "tech_id", tech_balancers, "period", periods, "max")
     # Annual use floor/ceiling per period (IESA-Opt's own use_min/use_max).
     # NaN = unconstrained. Sim currently honours it only as a FIXED annual flow
