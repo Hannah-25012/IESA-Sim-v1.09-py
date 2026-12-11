@@ -391,6 +391,15 @@ def _load_technologies(con, periods, activities_names):
     tech_df = con.execute(f'SELECT {quoted} FROM technologies ORDER BY seq').fetchdf()
     if not has_wacc:
         tech_df["wacc"] = np.nan
+    # Build rate: IESA-Opt's change_max ("Maximum technology deployment [UoC/5y]", per 5-year period) is
+    # the same workbook field as Sim's own stock_deploy. A merged database carries it from the Opt
+    # workbook, so both engines read one build rate; use it whenever the column exists and holds any
+    # value. A native Sim database (no such column) or an older merged one (all empty) keeps stock_deploy.
+    if "change_max" in tech_table_cols:
+        change_max = con.execute(
+            'SELECT TRY_CAST(change_max AS DOUBLE) AS v FROM technologies ORDER BY seq').fetchdf()["v"].to_numpy(dtype=float)
+        if not np.isnan(change_max).all():
+            tech_df["stock_deploy"] = np.nan_to_num(change_max, nan=0.0)
     _reclassify_opt_export_technologies(tech_df)
     _apply_opt_flex_shed_tables(con, tech_df)
     tech_balancers = tech_df["id"].tolist()
