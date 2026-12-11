@@ -152,6 +152,9 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
     gen_is_voll = (tech_subsector[tech_generators_coord] == 'Undispatched')
     activity_balance_gen = activity_balances[tech_generators_coord, :]
     generators_activity = tech_stock[tech_generators_coord] * cap2act[tech_generators_coord]
+    _supply_cap = getattr(technologies.balancers, 'supply_cap', None)
+    if _supply_cap is not None:
+        generators_activity = np.minimum(generators_activity, _supply_cap[tech_generators_coord])
 
     # Identify the electricity activity and hourly availability profile per
     # generator, all at once instead of a per-generator Python loop.

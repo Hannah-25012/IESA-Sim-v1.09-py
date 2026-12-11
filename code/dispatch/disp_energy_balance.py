@@ -70,6 +70,9 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
                 tech_use_max = tech_stock * cap2act
                 if tech_use_cap is not None and calibration_year:
                     tech_use_max = np.where(np.isfinite(tech_use_cap), np.minimum(tech_use_max, tech_use_cap), tech_use_max)
+                _supply_cap = getattr(technologies.balancers, 'supply_cap', None)
+                if _supply_cap is not None:
+                    tech_use_max = np.minimum(tech_use_max, _supply_cap)
                 rem_use = np.maximum(tech_use_max - tech_use, 0)
 
                 # Identify the involved technologies

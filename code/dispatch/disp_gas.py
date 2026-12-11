@@ -27,6 +27,9 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
     activity_balances[:, coord_emission_act] = -activity_balances[:, coord_emission_act]
     tech_stock = technologies.balancers.stocks.evolution[:, iP]
     cap2act = technologies.balancers.cap2acts
+    _supply_cap = getattr(technologies.balancers, 'supply_cap', None)
+    def _cap_use(coord, use):
+        return use if _supply_cap is None else np.minimum(use, _supply_cap[coord])
     vom_cost = technologies.balancers.costs.voms[:, iP]
     hourly_profile_tech = technologies.balancers.profiles
     shedding_capacity = technologies.balancers.shedding.capacity
@@ -98,7 +101,7 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
 
         # First non-dispatchable technologies operate at their times
         nTo = np.sum(coord_operate)
-        techUse_iTo = tech_stock[coord_operate] * cap2act[coord_operate]
+        techUse_iTo = _cap_use(coord_operate, tech_stock[coord_operate] * cap2act[coord_operate])
         profiles_use = [p for p, flag in zip(hourly_profile_tech, coord_operate) if flag]
         techUse_hourly_iTo = np.zeros((nH, int(nTo)))
         for iTo in range(int(nTo)):
@@ -116,7 +119,7 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
         generation_shedding = np.sum( tech_use[coord_shedding].reshape(-1, 1) *
                                       activity_balances[coord_shedding, :][:, coord_act] )
         residual_demand = act_demand - generation_operation - generation_shedding
-        weighted_stock = (tech_stock[coord_dispatch] * cap2act[coord_dispatch])[:, np.newaxis] # Calculate the elementwise product of the two 1D arrays and reshape to (n,1)
+        weighted_stock = _cap_use(coord_dispatch, tech_stock[coord_dispatch] * cap2act[coord_dispatch])[:, np.newaxis] # Calculate the elementwise product of the two 1D arrays and reshape to (n,1)
         selected_activity = activity_balances[np.ix_(coord_dispatch, coord_act)] # Select the submatrix of activity_balances using np.ix_
         dispatch_potential = np.sum(weighted_stock * selected_activity) # Multiply elementwise and sum all elements
 
@@ -140,7 +143,7 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
 
         # Use of dispatch technologies
         nTd = np.sum(coord_dispatch)
-        techUse_iTd = utilization_rate * tech_stock[coord_dispatch] * cap2act[coord_dispatch]
+        techUse_iTd = utilization_rate * _cap_use(coord_dispatch, tech_stock[coord_dispatch] * cap2act[coord_dispatch])
         profiles_use = [p for p, flag in zip(hourly_profile_tech, coord_dispatch) if flag]
         techUse_hourly_iTd = np.zeros((nH, int(nTd)))
         for iTd in range(int(nTd)):

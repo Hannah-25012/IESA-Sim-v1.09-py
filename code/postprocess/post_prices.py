@@ -143,6 +143,12 @@ def post_prices(dimensions, parameters, activities, technologies, policies, iP):
                     # Split the production costs per tech use share.
                     if activity.energy_idx is not None:
                         energy_prices_hourly_out[:, activity.energy_idx] = np.sum(cost_prod * share_prod, axis=1)
+                        # Experiment: a fuel that was short in dispatch keeps at least its settled scarcity price, so the
+                        # next period's investment and the fuels made from it see the scarcity.
+                        _sp = getattr(activities, 'supply_price', None)
+                        if _sp is not None and np.isfinite(_sp[activity.idx]):
+                            energy_prices_hourly_out[:, activity.energy_idx] = np.maximum(
+                                energy_prices_hourly_out[:, activity.energy_idx], _sp[activity.idx])
                     else:
                         emission_prices_hourly[:, activity.emission_idx] = np.sum(cost_prod * share_prod, axis=1)
 

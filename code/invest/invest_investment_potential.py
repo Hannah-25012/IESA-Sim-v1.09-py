@@ -19,6 +19,8 @@ def invest_investment_potential(dimensions, technologies, tech_stock_exist, retr
     nTb = dimensions['nTb']
     tech_entities = technologies.balancers.entities
     tech_stock_max = technologies.balancers.stocks.max[:, ip]
+    retired = (np.maximum(0.0, technologies.balancers.stocks.evolution[:, ip - 1] - np.ravel(tech_stock_exist))
+               if ip > 0 else np.zeros(nTb))
 
     # Obtain investment potentials
     investment_potential = np.zeros(nTb)  # Preallocate
@@ -29,7 +31,7 @@ def invest_investment_potential(dimensions, technologies, tech_stock_exist, retr
 
         # Check if there is a deploy limitation or a retrofit option
         if tech.stock_deploy > 0:
-            investment_potential[tech.idx] = min(tech.stock_deploy, room_to_invest)
+            investment_potential[tech.idx] = min(tech.stock_deploy + retired[tech.idx], room_to_invest)
         elif retrofit_potential[tech.idx] > 0:
             investment_potential[tech.idx] = retrofit_potential[tech.idx]
         else:
@@ -48,7 +50,7 @@ def invest_investment_potential(dimensions, technologies, tech_stock_exist, retr
             # unlimited headroom - covers every technology missing
             # stock_deploy at once, not just the ones already found.
             investment_potential[tech.idx] = min(
-                DEFAULT_STOCK_DEPLOY_FRACTION * tech_stock_max[tech.idx], room_to_invest
+                DEFAULT_STOCK_DEPLOY_FRACTION * tech_stock_max[tech.idx] + retired[tech.idx], room_to_invest
             )
 
     return investment_potential

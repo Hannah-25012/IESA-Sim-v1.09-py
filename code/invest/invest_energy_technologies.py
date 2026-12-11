@@ -64,6 +64,9 @@ def invest_energy_technologies(dimensions, activities, technologies, techstock_e
     stock_deploy_raw = technologies.balancers.stocks.deploy
     stock_deploy = np.where(stock_deploy_raw > 0, stock_deploy_raw,
                              DEFAULT_STOCK_DEPLOY_FRACTION * techstock_max)
+    if iP > 0:   # growth only: replacing stock that retired since the last period is not paced
+        stock_deploy = stock_deploy + np.maximum(0.0, technologies.balancers.stocks.evolution[:, iP - 1]
+                                                 - np.ravel(techstock_exist))
     tech_choices_lcop_order = technologies.balancers.choices_lcop_order[:, iP]
     activity_balances = technologies.balancers.activity_balances
     unfed_converter = _unfed_converters(activities, technologies, techstock_max)

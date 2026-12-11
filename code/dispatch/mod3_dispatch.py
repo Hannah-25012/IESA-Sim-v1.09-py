@@ -4,6 +4,7 @@ from disp_energy_balance import disp_energy_balance
 from disp_energy_intrayearly import disp_energy_intrayearly
 from disp_energy_scarcity import disp_energy_scarcity
 from disp_infrastructure import disp_infrastructure
+from disp_supply_limit import disp_supply_limit
 
 def mod3_dispatch(dimensions, parameters, activities, technologies, profiles, policies, iP):
 
@@ -16,6 +17,11 @@ def mod3_dispatch(dimensions, parameters, activities, technologies, profiles, po
     # Initialize prices
     prices_hourly = np.ones((nH, 1)) * initialized_prices
 
+    # Supply limit + per-fuel scarcity price (experiment): reset every period
+    technologies.balancers.supply_cap = np.full(nTb, np.inf)
+    activities.supply_price = np.full(prices_hourly.shape[1], np.nan)
+    activities.supply_base = prices_hourly.mean(axis=0).copy()
+
     # Call the iteration loop for the energy balance
     tech_use_hourly = np.zeros((nH, nTb))  # Preallocate (in units of activity)
     for iId in range(nId):
@@ -25,6 +31,7 @@ def mod3_dispatch(dimensions, parameters, activities, technologies, profiles, po
         _, tech_use_hourly = disp_energy_balance(
             dimensions, activities, technologies, profiles, tech_use_hourly, False, iP
         )
+        tech_use_hourly, prices_hourly = disp_supply_limit(dimensions, activities, technologies, tech_use_hourly, prices_hourly, iP)
 
         # Call the intrayearly energy balance module
         print("--Solving the intrayear energy balance in the iteration loop...")
@@ -38,6 +45,12 @@ def mod3_dispatch(dimensions, parameters, activities, technologies, profiles, po
     tech_use, tech_use_hourly = disp_energy_balance(
         dimensions, activities, technologies, profiles, tech_use_hourly, True, iP
     )
+    tech_use_hourly, prices_hourly = disp_supply_limit(dimensions, activities, technologies, tech_use_hourly, prices_hourly, iP)
+    tech_use, tech_use_hourly = disp_energy_balance(
+        dimensions, activities, technologies, profiles, tech_use_hourly, False, iP
+    )
+    tech_use_hourly, prices_hourly = disp_supply_limit(dimensions, activities, technologies, tech_use_hourly, prices_hourly, iP, final=True)
+    tech_use = np.sum(tech_use_hourly, axis=0)
 
     # Call the energy scarcity quantifying module
     print("--Quantifying the energy scarcity in the period ...")
