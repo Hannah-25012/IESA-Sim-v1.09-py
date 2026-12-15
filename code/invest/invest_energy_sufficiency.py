@@ -51,7 +51,19 @@ def invest_energy_sufficiency(dimensions, activities, technologies, techstock_ex
         infra_obj = activity.infrastructure[0]
         if infra_obj.cap2act == 0:
             continue
-        infra_capacity_annual = infra_obj.stock_max[iP] * infra_obj.cap2act * 365
+        # cap2act is capacity per time step of the activity: per day for the daily gas/hydrogen/CCUS networks, per HOUR for the
+        # hourly electricity and heat networks (electricity 0.0036 = 1 GW for one hour). The ceiling limits the PEAK step, and the
+        # hourly values add up to the year, so a pipe of X per hour carries X * (annual flow / peak flow) per year, not X * 8760: the
+        # heat load shape peaks 7.7x its average, i.e. about 1139 full-load hours (2022: 2.4 Mm -> 19.9 PJ against 18.2 PJ really
+        # carried). Hourly networks take that ratio from the previous period's realised network profile, the same profile
+        # disp_infrastructure sizes the pipe from; daily ones keep the permissive x365.
+        steps_per_year = 365
+        if activities.resolution[activity.idx] == 'hourly' and iP > 0:
+            used = technologies.balancers.use.hourly[:, :, iP - 1]
+            profile = -(used @ np.minimum(activity_balances[:, activity.idx], 0.0))
+            if profile.size and profile.max() > 0 and profile.sum() > 0:
+                steps_per_year = profile.sum() / profile.max()
+        infra_capacity_annual = infra_obj.stock_max[iP] * infra_obj.cap2act * steps_per_year
         # BUGFIX: this was originally the NET balance (actbalance_max summed
         # across producers AND consumers) - for an activity with heavy
         # downstream consumption (e.g. Hydrogen HD), consumers' negative
