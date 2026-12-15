@@ -107,6 +107,19 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
         for iTo in range(int(nTo)):
             techUse_hourly_iTo[:, iTo] = techUse_iTo[iTo] * profile_shape_by_type[profiles_use[iTo]]
         tech_use_hourly[:, coord_operate] = techUse_hourly_iTo
+        # Gas extraction cannot take more national gas than its source may supply
+        # (use_max, else capacity): run at full capacity it drew gas nobody paid for.
+        extraction = coord_operate & (np.array(technologies.balancers.ids) == 'Gas01_01')
+        if extraction.any() and 'National Natural Gas' in activities_names:
+            source = activity_balances[:, activities_names.index('National Natural Gas')]
+            limit = tech_stock * cap2act
+            use_max = getattr(technologies.balancers.stocks, 'use_max', None)
+            if use_max is not None:
+                limit = np.fmin(limit, use_max[:, iP])
+            supply = np.sum((limit * source)[source > 0])
+            needed = -np.sum(np.sum(tech_use_hourly[:, extraction], axis=0) * source[extraction])
+            if needed > supply:
+                tech_use_hourly[:, extraction] *= supply / needed
         tech_use = np.sum(tech_use_hourly, axis=0)
 
         # Identify the yearly resulting demand for the activity
@@ -144,6 +157,26 @@ def disp_gas(dimensions, parameters, activities, technologies, profiles, policie
         # Use of dispatch technologies
         nTd = np.sum(coord_dispatch)
         techUse_iTd = utilization_rate * _cap_use(coord_dispatch, tech_stock[coord_dispatch] * cap2act[coord_dispatch])
+        # The LNG station likewise cannot regasify more LNG than may be imported and
+        # is not used elsewhere; the other dispatchable sources cover the rest.
+        station = np.array(technologies.balancers.ids)[coord_dispatch] == 'Gas01_04'
+        if station.any() and 'Natural Gas LNG' in activities_names:
+            source = activity_balances[:, activities_names.index('Natural Gas LNG')]
+            limit = tech_stock * cap2act
+            use_max = getattr(technologies.balancers.stocks, 'use_max', None)
+            if use_max is not None:
+                limit = np.fmin(limit, use_max[:, iP])
+            others = (source < 0) & (np.array(technologies.balancers.ids) != 'Gas01_04')
+            left = np.sum((limit * source)[source > 0]) + np.sum((tech_use * source)[others])
+            iSt = np.where(station)[0][0]
+            maximum = max(left, 0.0) / -source[coord_dispatch][iSt]
+            over = techUse_iTd[iSt] - maximum
+            if over > 0:
+                spare = tech_stock[coord_dispatch] * cap2act[coord_dispatch] - techUse_iTd
+                spare[iSt] = 0.0
+                techUse_iTd[iSt] = maximum
+                if spare.sum() > 0:
+                    techUse_iTd = techUse_iTd + spare * min(1.0, over / spare.sum())
         profiles_use = [p for p, flag in zip(hourly_profile_tech, coord_dispatch) if flag]
         techUse_hourly_iTd = np.zeros((nH, int(nTd)))
         for iTd in range(int(nTd)):
