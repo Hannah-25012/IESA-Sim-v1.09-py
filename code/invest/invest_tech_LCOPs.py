@@ -1,4 +1,5 @@
 # File to determine the LCOPs of technologies
+import os
 import numpy as np
 from period_balances import balances_for_period, has_period_balances
 
@@ -16,7 +17,7 @@ def invest_tech_LCOPs(dimensions, activities, technologies, policies, retrofit_p
     terms change (investment/fom/vom are already period-specific exogenous
     input data, not something "foresight" can improve on)."""
     # UPDATE: the lookahead now also covers FOM, the VOM base and the emission tax inside VOM (recurring
-    # costs whose future-period entries exist). Investment alone stays at the construction-period value.
+    # costs whose future-period entries exist). Investment is not averaged; see 'Value of waiting' further down.
 
     # Extract parameters
     nTb = dimensions['nTb']
@@ -282,6 +283,20 @@ def invest_tech_LCOPs(dimensions, activities, technologies, policies, retrofit_p
         else:
             fuels = fuels_now
             emissions = emissions_now
+
+        # Value of waiting (foresight runs only; IESA_WAIT_RULE=0 switches it off). If the same technology would cost less per
+        # year when built next period (cheaper investment or a larger overnight subsidy), building it now gives that saving
+        # up. The saving, discounted with the agent's rate, is added to today's investment term, so agents lean to options that
+        # do not get cheaper by waiting. Nothing is postponed and demand is still met. Retrofits are left alone.
+        # This changes the decision figure only; reported system costs do not read the LCOPs.
+        if (foresight_reference is not None and os.environ.get("IESA_WAIT_RULE", "1") != "0"
+                and iP + 1 < len(periods) and not retrofit_potential[iTb] > 0):
+            inv_next = technologies.balancers.costs.investments[iTb, iP + 1]
+            if tech.subsidy_subject and own_act is not None and own_act.name in subsidy_idx_by_name:
+                inv_next = inv_next * (1 - subsidy_values[subsidy_idx_by_name[own_act.name], iP + 1] / 100)
+            saving = np.nan_to_num((inv_adjusted - inv_next) * annuity_fact[iTb] / tech.cap2act).item()
+            if saving > 0:
+                inv += saving * (1 + discount_rate[iTb]) ** -(periods[iP + 1] - periods[iP])
 
         # Save the LCOPs
         tech_lcops_matrix[iTb, :] = [inv, fom, vom, fuels, emissions]
