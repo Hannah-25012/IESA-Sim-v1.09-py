@@ -50,6 +50,23 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
         pinned_link = (np.array(tech_categories) == 'XC Trade') & (use_min[:, iP] == tech_use_cap)
     tech_use = np.sum(tech_use_hourly, axis=0)
     tech_use_delta = np.zeros((nTb, nIb))  # Preallocate (in units of activity)
+
+    # technology_stocks.use_min is the real 2022/2025 floor on a technology's use (e.g. the agriculture CHP's heat). Like use_max it
+    # is applied only in the calibration years. A technology cannot be forced above what its stock (x cap2act) and use_max allow,
+    # pinned interconnectors are left as the power dispatch set them, and only technologies balanced in this loop are floored (not the
+    # daily gas/hydrogen networks nor the hourly electricity generators, which their own dispatch handles). A blank minimum is no floor.
+    use_floor = np.zeros(nTb)
+    if use_min is not None and calibration_year:
+        _um = np.where(np.isfinite(use_min[:, iP]), use_min[:, iP], 0.0)
+        _ceiling = tech_stock * cap2act
+        if tech_use_cap is not None:
+            _ceiling = np.where(np.isfinite(tech_use_cap), np.minimum(_ceiling, tech_use_cap), _ceiling)
+        _res = {n: r for n, r in zip(activities_names, activity_resolution)}
+        _own = np.array(activity_per_tech)
+        _balanced_here = np.array([(_res.get(a) != 'daily') and not (_res.get(a) == 'hourly' and activities.entities[activities_names.index(a)].is_electricity)
+                                   if a in _res else False for a in _own])
+        use_floor = np.where(_balanced_here & ~pinned_link, np.minimum(np.maximum(_um, 0.0), np.maximum(_ceiling, 0.0)), 0.0)
+        tech_use = np.maximum(tech_use, use_floor)
     for iI in range(nIb):
         for iA in range(nA):
 
@@ -101,6 +118,7 @@ def disp_energy_balance(dimensions, activities, technologies, profiles, tech_use
                 tech_use_delta = tech_use_delta.copy()
                 tech_use_max = tech_use_max.copy()
                 tech_use[coord] = np.maximum(np.minimum(tech_use_max[coord], tech_use[coord] + tech_use_delta[coord, iI]), 0)
+                tech_use[coord] = np.maximum(tech_use[coord], use_floor[coord])
                 tech_use = tech_use.copy()
 
                 # Update the hourly profile use

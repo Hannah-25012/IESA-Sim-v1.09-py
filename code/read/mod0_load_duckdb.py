@@ -435,6 +435,18 @@ def _load_technologies(con, periods, activities_names):
         tech_use_min = np.full_like(tech_stock_min, np.nan, dtype=float)
         tech_use_max = np.full_like(tech_stock_min, np.nan, dtype=float)
 
+    # In the calibration years (2022, 2025) a technology that must run at use_min needs the capacity for it: the stock minimum is raised to
+    # use_min / cap2act (never above the stock maximum). Without it Sim's own replacement choice can leave e.g. the agriculture CHP at
+    # 0.6 of the 1.46 it needs, and the dispatch then cannot reach the floor. Opt's own stock already satisfies it.
+    _cap2act = tech_df["cap2act"].to_numpy(dtype=float)
+    for _j, _p in enumerate(periods):
+        if _p in (2022, 2025):
+            _um = np.where(np.isfinite(tech_use_min[:, _j]), tech_use_min[:, _j], 0.0)
+            with np.errstate(divide='ignore', invalid='ignore'):
+                _need = np.where((_um > 0) & (_cap2act > 0), _um / _cap2act, 0.0)
+            _need = np.minimum(_need, np.where(np.isfinite(tech_stock_max[:, _j]), tech_stock_max[:, _j], np.inf))
+            tech_stock_min[:, _j] = np.maximum(tech_stock_min[:, _j], _need)
+
     # A merged/unified database's energy_balance table can legitimately repeat
     # the same (tech_id, activity_name) key once per period (see
     # dbcompare-backend/app.py's _IESA_OPT_SIM_SHARED_TABLES entry for this

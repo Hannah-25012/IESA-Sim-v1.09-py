@@ -14,6 +14,13 @@ BYPRODUCT_FUEL_ACTIVITIES = ('Blast Furnace Gas',)
 # power below CBS and raises gas power above it.
 HISTORICAL_BID_MARKUP = {'PNL01_01': {2022: 150.0, 2025: 150.0}}
 
+# Plants that run flat out in the calibration years (CAPPED_PERIODS) whenever they are available: their bid is set far below every other
+# source, so they come first in the merit order of every hour (hour by hour, no look at the annual total). Nuclear (Borssele) does not
+# follow the price: its real 2022/2025 use is at its use_min (13.6-13.7 PJ of a 14.1 PJ capacity) while the plain merit order let it
+# be curtailed in surplus hours (12.3 PJ in 2025). The cost is the wind and solar that would then be curtailed instead.
+MUST_RUN_CALIBRATION = ('PNL01_09',)
+MUST_RUN_BID = -3000.0  # EUR/MWh
+
 # 'Flat' generators whose annual use_max IS still applied as the same cap in
 # every hour. Biomass - Power NL only: uncapped it burns far more biomass than CBS
 # reports (2025: 9.0 TWh of biomass power against 5.1).
@@ -140,6 +147,8 @@ def disp_initialize_power(dimensions, activities, technologies, profiles, tech_u
     for iG, tech_id in enumerate(np.array(technologies.balancers.ids)[tech_generators_coord]):
         markup = HISTORICAL_BID_MARKUP.get(tech_id, {}).get(int(activities.periods[iP]), 0.0)
         gen_vom[iG] += markup / 3.6  # EUR/MWh -> M EUR/PJ
+        if tech_id in MUST_RUN_CALIBRATION and int(activities.periods[iP]) in CAPPED_PERIODS:
+            gen_vom[iG] += MUST_RUN_BID / 3.6
     tech_subsector = np.array(tech_subsector)
     # Which of these nG generators are the VOLL/undispatched-electricity
     # placeholder (subsector=='Undispatched', e.g. PNL_UD/PNL_UD_LV) rather
